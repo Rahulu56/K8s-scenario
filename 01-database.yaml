@@ -1,0 +1,67 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: postgres-init
+  namespace: webapp
+data:
+  init.sql: |
+    CREATE TABLE IF NOT EXISTS tips (
+      id SERIAL PRIMARY KEY,
+      tip_text TEXT NOT NULL,
+      view_count INTEGER DEFAULT 0,
+      created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    );
+    
+    INSERT INTO tips (tip_text) VALUES
+      ('Always use resource limits in production to prevent resource exhaustion'),
+      ('Use liveness and readiness probes to ensure application health'),
+      ('Store secrets in Kubernetes Secrets, never in ConfigMaps or code'),
+      ('Implement proper logging and monitoring for all services'),
+      ('Use namespaces to isolate different environments');
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: postgres
+  namespace: webapp
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: database
+  template:
+    metadata:
+      labels:
+        app: database
+    spec:
+      containers:
+      - name: postgres
+        image: postgres:14
+        env:
+        - name: POSTGRES_DB
+          value: appdb
+        - name: POSTGRES_USER
+          value: appuser
+        - name: POSTGRES_PASSWORD
+          value: apppass123
+        ports:
+        - containerPort: 5432
+        volumeMounts:
+        - name: init-script
+          mountPath: /docker-entrypoint-initdb.d
+      volumes:
+      - name: init-script
+        configMap:
+          name: postgres-init
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: postgres-service
+  namespace: webapp
+spec:
+  selector:
+    app: database
+  ports:
+  - port: 5432
+    targetPort: 5432
