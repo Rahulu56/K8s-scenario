@@ -9,10 +9,10 @@ data:
     import psycopg2
     import os
     import logging
-    
+
     app = Flask(__name__)
     logging.basicConfig(level=logging.INFO)
-    
+
     def get_db_connection():
         return psycopg2.connect(
             host=os.getenv('DB_HOST', 'postgres-service'),
@@ -20,52 +20,39 @@ data:
             user=os.getenv('DB_USER', 'appuser'),
             password=os.getenv('DB_PASSWORD', 'apppass123')
         )
-    
+
     @app.route('/')
     def home():
-        return jsonify({"status": "Backend API Running", "version": "1.0"})
-    
+        return jsonify({"status": "Backend API Running"})
+
     @app.route('/health')
     def health():
         try:
             conn = get_db_connection()
             conn.close()
-            return jsonify({"status": "healthy", "database": "connected"})
+            return jsonify({"status": "healthy"})
         except Exception as e:
             return jsonify({"status": "unhealthy", "error": str(e)}), 500
-    
+
     @app.route('/api/tips')
     def get_tips():
         try:
             conn = get_db_connection()
             cur = conn.cursor()
-            
-            # Get a random tip and increment its view count
             cur.execute("""
-                UPDATE tips 
-                SET view_count = view_count + 1 
+                UPDATE tips
+                SET view_count = view_count + 1
                 WHERE id = (SELECT id FROM tips ORDER BY RANDOM() LIMIT 1)
                 RETURNING id, tip_text, view_count;
             """)
-            
             result = cur.fetchone()
             conn.commit()
             cur.close()
             conn.close()
-            
-            if result:
-                return jsonify({
-                    "id": result[0],
-                    "tip": result[1],
-                    "views": result[2]
-                })
-            else:
-                return jsonify({"error": "No tips found"}), 404
-                
+            return jsonify({"id": result[0], "tip": result[1], "views": result[2]})
         except Exception as e:
-            app.logger.error(f"Database error: {e}")
             return jsonify({"error": str(e)}), 500
-    
+
     if __name__ == '__main__':
         app.run(host='0.0.0.0', port=8080)
 ---
@@ -78,16 +65,16 @@ spec:
   replicas: 2
   selector:
     matchLabels:
-      app: backend
+      app: backend-api
   template:
     metadata:
       labels:
-        app: backend-api  
+        app: backend-api
     spec:
       containers:
       - name: api
         image: python:3.9-slim
-        command: 
+        command:
         - /bin/sh
         - -c
         - |
@@ -109,22 +96,22 @@ spec:
           mountPath: /app
         resources:
           requests:
-            memory: "10Mi"
-            cpu: "10m"
+            memory: "64Mi"
+            cpu: "50m"
           limits:
-            memory: "20Mi"  
-            cpu: "20m"
+            memory: "128Mi"
+            cpu: "200m"
         readinessProbe:
           httpGet:
             path: /health
-            port: 9090  
-          initialDelaySeconds: 10
+            port: 8080
+          initialDelaySeconds: 15
           periodSeconds: 10
         livenessProbe:
           httpGet:
             path: /health
             port: 8080
-          initialDelaySeconds: 15
+          initialDelaySeconds: 20
           periodSeconds: 20
       volumes:
       - name: app-code
@@ -138,7 +125,7 @@ metadata:
   namespace: webapp
 spec:
   selector:
-    app: backend  
+    app: backend-api
   ports:
   - port: 8080
     targetPort: 8080
